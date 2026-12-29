@@ -72,7 +72,7 @@ pub trait AudioObserver {
 }
 ```
 
-Initialize native listeners and enumerate state, then reconcile changes that occurred during initialization. Native callbacks enqueue invalidation signals rather than performing expensive queries or UI work. A worker coalesces bursts, re-queries affected properties and publishes immutable snapshots and typed changes. Refresh listeners when devices or process objects appear/disappear. Include bounded queues, generation numbers and resynchronization after overflow; subscribers must be able to obtain a fresh snapshot. Unregister callbacks safely on shutdown. Use a low-frequency reconciliation fallback only where notifications prove incomplete. Runtime and channel selection remain open.
+Initialize native listeners and enumerate state, then reconcile changes that occurred during initialization. Native callbacks enqueue invalidation signals rather than performing expensive queries or UI work. A worker coalesces bursts, re-queries affected properties and publishes immutable snapshots and typed changes. Refresh listeners when devices or process objects appear/disappear. Use bounded queues. Start each subscription with a snapshot at generation G, then deliver one ordered batch of typed changes per subsequent generation, starting at G + 1. If overflow or a generation gap breaks continuity, discard pending changes for the affected subscription and send a fresh snapshot before resuming batches from its generation. Unregister callbacks safely on shutdown. Use a low-frequency reconciliation fallback only where notifications prove incomplete. Runtime and channel selection remain open.
 
 Events include device added/removed, defaults changed, Bluetooth state changed, process added/removed, activity changed, associations changed and capability/error changes. Timestamp events at observation; do not imply exact hardware transition time. No persistent state is maintained.
 
@@ -91,11 +91,19 @@ sonoxide watch --json
 sonoxide watch --json > audio-events.jsonl
 ```
 
-JSON snapshots and newline-delimited event output have a versioned schema. Diagnostics go to stderr; machine-readable output stays on stdout. Handle Ctrl-C cleanly. Expose deeper native metadata opportunistically, without making it a POC requirement.
+JSON snapshots and newline-delimited event output have a versioned schema. `sonoxide watch --json` writes one record per line with a record type, schema version, generation and observation timestamp. The first record is a full `snapshot`. Each subsequent `changes` record contains the ordered batch for the next generation. After a gap, the stream emits a replacement `snapshot` so readers can replace their local state and continue without a separate status query.
+
+Diagnostics go to stderr; machine-readable output stays on stdout. Handle Ctrl-C cleanly. Expose deeper native metadata opportunistically, without making it a POC requirement.
 
 ### Menu bar
 
-Use a native status item with a compact indicator for microphone activity and optionally default device names. The dropdown shows default input/output, connected audio devices, Bluetooth status, and active capture/playback processes with known device associations. Clearly label defaults versus observed process associations and unknown states. No dedicated inspector window or routing controls in v1. Exact iconography and layout remain open.
+Use a native status item with a compact indicator for audio input activity and optionally default device names. An active input stream may come from a virtual device and does not establish physical microphone use. Evaluate the indicator in this order:
+
+1. **Active** if any current process observation reports input running, even when other observations are incomplete.
+2. **Idle** if the process list is complete and current and every listed process has a current input flag of false.
+3. **Unknown** otherwise, including when the only evidence of activity is stale.
+
+The dropdown shows default input/output, connected audio devices, Bluetooth status, and active capture/playback processes with known device associations. Clearly label defaults versus observed process associations and unknown states. No dedicated inspector window or routing controls in v1. Exact iconography and layout remain open.
 
 ## 8. Privacy, permissions and reliability
 
@@ -103,14 +111,16 @@ Read metadata only; do not create audio taps, record samples, inspect content or
 
 ## 9. Testing
 
-Use mock platform adapters to test normalization, reconciliation, event ordering, missing properties, object reuse, duplicate names, queue overflow and shutdown. Test CLI JSON schema and output separation. On real macOS hardware, exercise built-in/USB/virtual devices, AirPods connection and disconnection, default changes, browser playback, native dictation and ChatGPT voice. Compare observations with Sound settings and known controlled app configurations. Validate that observation itself does not initiate recording or trigger a Bluetooth handoff. Measure idle CPU and update latency before setting numerical performance targets.
+Use mock platform adapters to test normalization, reconciliation, event ordering, missing properties, object reuse, duplicate names, queue overflow and shutdown. Test CLI JSON schema and output separation. Reconstruct state from the initial snapshot and ordered batches, force queue overflow, and verify that the replacement snapshot and subsequent batches bring the reader back into agreement with the core. Test the input indicator with active virtual input, mixed active and unknown flags, complete inactivity, and missing or stale observations.
+
+On real macOS hardware, exercise built-in/USB/virtual devices, AirPods connection and disconnection, default changes, browser playback, native dictation and ChatGPT voice. Compare observations with Sound settings and known controlled app configurations. Validate that observation itself does not initiate recording or trigger a Bluetooth handoff. Measure idle CPU and update latency before setting numerical performance targets.
 
 ## 10. Implementation roadmap and acceptance criteria
 
 1. **API spike:** Build a Rust CLI that enumerates HAL devices and defaults, lists audio process objects and running flags, and probes Bluetooth state. Document SDK availability, permissions, direction-specific associations and binding gaps.
 2. **Core:** Implement normalized snapshots, capabilities, mock adapters and event reconciliation. Demonstrate connect/disconnect and default/activity changes without restarting.
-3. **CLI:** Deliver readable and JSON snapshots plus an event stream; verify consistent schemas and graceful handling of unavailable data.
-4. **Menu bar:** Build the native AppKit frontend using the same core. Display defaults and active processes, distinguish unknown associations, and update on state changes.
+3. **CLI:** Deliver readable and JSON snapshots plus a JSONL stream that starts with a snapshot and recovers from gaps in place. Verify consistent schemas and graceful handling of unavailable data.
+4. **Menu bar:** Build the native AppKit frontend using the same core. Display defaults and active processes, distinguish unknown associations, and update the active, idle or unknown input indicator on state changes.
 5. **POC validation:** On a supported Mac, demonstrate a real AirPods handoff, playback and microphone activity scenarios; verify no audio capture or routing mutation by Sonoxide. Both frontends must build locally, function without a daemon or database, and remain usable when Bluetooth or process metadata is unavailable. If a required API cannot provide reliable observations, document the limitation and revise scope explicitly rather than fabricate a route.
 
 ## 11. Future extension points
