@@ -5,22 +5,22 @@ use std::{
     time::Duration,
 };
 
-pub struct Subscription {
-    records: Receiver<Event>,
+pub struct Subscription<T = Event> {
+    records: Receiver<T>,
     stop: Sender<()>,
     worker: Option<JoinHandle<()>>,
 }
 
-impl Subscription {
+impl<T> Subscription<T> {
     pub fn recv_timeout(
         &self,
         timeout: Duration,
-    ) -> Result<Event, crossbeam_channel::RecvTimeoutError> {
+    ) -> Result<T, crossbeam_channel::RecvTimeoutError> {
         self.records.recv_timeout(timeout)
     }
 }
 
-impl Drop for Subscription {
+impl<T> Drop for Subscription<T> {
     fn drop(&mut self) {
         let _ = self.stop.try_send(());
         if let Some(worker) = self.worker.take() {
@@ -32,7 +32,10 @@ impl Drop for Subscription {
 pub fn subscribe() -> Reading<Subscription> {
     #[cfg(target_os = "macos")]
     {
-        start(macos::Listeners::new)
+        let (mut publisher, records) = Publisher::new(32);
+        start(macos::Listeners::new, records, move |s| {
+            publisher.publish(s)
+        })
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -40,24 +43,54 @@ pub fn subscribe() -> Reading<Subscription> {
     }
 }
 
+pub fn subscribe_snapshots() -> Reading<Subscription<Snapshot>> {
+    #[cfg(target_os = "macos")]
+    {
+        let (publish, records) = latest();
+        start(macos::Listeners::new, records, publish)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(Issue::Unsupported)
+    }
+}
+
+fn latest() -> (impl FnMut(Snapshot), Receiver<Snapshot>) {
+    let (sender, records) = bounded(1);
+    let pending = records.clone();
+    let mut previous: Option<Snapshot> = None;
+    let publish = move |mut next: Snapshot| {
+        next.normalize();
+        if let Some(old) = &previous {
+            next.generation = old.generation + u64::from(!old.changes(&next).is_empty());
+        }
+        // Refresh the observation timestamp even if no state changed.
+        previous = Some(next.clone());
+        let _ = pending.try_recv();
+        let _ = sender.try_send(next);
+    };
+    (publish, records)
+}
+
 pub(crate) trait Source {
     fn observe(&mut self) -> Reading<Snapshot>;
 }
 
-fn start<S: Source>(
+fn start<S: Source, T>(
     factory: impl FnOnce(Sender<()>) -> S + Send + 'static,
-) -> Reading<Subscription> {
+    records: Receiver<T>,
+    mut publish: impl FnMut(Snapshot) + Send + 'static,
+) -> Reading<Subscription<T>> {
     let (stop, shutdown) = bounded(1);
     let (wake, invalidated) = bounded(1);
     let (ready, initialized) = bounded(1);
-    let (mut publisher, records) = Publisher::new(32);
     let worker = thread::Builder::new()
         .name("sonoxide-observer".into())
         .spawn(move || {
             let mut source = factory(wake);
             match source.observe() {
                 Ok(first) => {
-                    publisher.publish(first);
+                    publish(first);
                     let _ = ready.send(Ok(()));
                 }
                 Err(issue) => {
@@ -76,7 +109,7 @@ fn start<S: Source>(
                     default(Duration::from_secs(15)) => {}
                 }
                 match source.observe() {
-                    Ok(snapshot) => publisher.publish(snapshot),
+                    Ok(snapshot) => publish(snapshot),
                     Err(_) => break,
                 }
             }

@@ -1,5 +1,6 @@
 [workspace]
-members = ["crates/core", "crates/cli"]
+members = ["crates/core", "crates/cli", "crates/menubar"]
+default-members = ["crates/cli"]
 resolver = "3"
 
 [workspace.package]

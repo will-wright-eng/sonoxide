@@ -195,11 +195,16 @@ impl Drop for Mock {
 #[test]
 fn invalidations_during_initialization_are_coalesced_and_drop_joins_worker() {
     let (stopped, done) = bounded(1);
-    let sub = start(move |wake| Mock {
-        wake,
-        tick: 0,
-        stopped,
-    })
+    let (mut publisher, records) = Publisher::new(32);
+    let sub = start(
+        move |wake| Mock {
+            wake,
+            tick: 0,
+            stopped,
+        },
+        records,
+        move |s| publisher.publish(s),
+    )
     .unwrap();
     let timeout = Duration::from_secs(2);
     assert!(matches!(sub.recv_timeout(timeout), Ok(Event::Snapshot(s)) if s.generation==0));
@@ -209,4 +214,21 @@ fn invalidations_during_initialization_are_coalesced_and_drop_joins_worker() {
     ));
     drop(sub);
     assert!(done.try_recv().is_ok());
+}
+
+#[test]
+fn latest_snapshot_skips_backlog_and_refreshes_time_without_advancing_generation() {
+    let (mut publish, snapshots) = latest();
+    publish(sample(1));
+    publish(sample(2));
+    publish(sample(3));
+    let mut expected = sample(3);
+    expected.generation = 2;
+    assert_eq!(snapshots.try_recv().unwrap(), expected);
+    assert!(snapshots.is_empty());
+    let mut unchanged = sample(3);
+    unchanged.observed_at_unix_ms = 4;
+    publish(unchanged);
+    expected.observed_at_unix_ms = 4;
+    assert_eq!(snapshots.try_recv().unwrap(), expected);
 }

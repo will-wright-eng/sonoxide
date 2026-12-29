@@ -96,4 +96,4 @@ pub fn processes() -> Reading<Vec<AudioProcess>> {
 mod events;
 pub use events::{Change, Event};
 mod observer;
-pub use observer::{Subscription, subscribe};
+pub use observer::{Subscription, subscribe, subscribe_snapshots};

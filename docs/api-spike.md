@@ -34,9 +34,23 @@ Core Audio notifications trigger a fresh sample after a 40 ms coalescing window.
 
 On the unrestricted test Mac, starting a second watcher produced a `process_added` event in the first watcher. Stopping the second produced `process_removed` in the following generation. Neither watcher reported registration errors. Both exited successfully on SIGINT.
 
+## Menu bar
+
+Run `make menubar` to start the AppKit accessory. Open the status item for system defaults, active processes and their observed devices, audio devices and Bluetooth status. Choose **Quit Sonoxide** or press Ctrl-C in the terminal to exit.
+
+| Indicator | Meaning |
+|---|---|
+| ● IN | At least one process reports active input, including virtual input. |
+| ○ IN | All current input flags are false and the process list appears complete. |
+| ? IN | Activity is unknown, including stale observations and the restricted HAL result described above. |
+
+The main run loop checks for the latest snapshot every 250 ms. The observer refreshes the timestamp even when state is unchanged. Observations older than 30 seconds expire. These timings are provisional. Active input alone cannot identify a physical microphone.
+
+The app launched on macOS 27.3.1 and exited cleanly on SIGINT. The menu model has automated coverage for incomplete observations, duplicate device names and virtual input.
+
 ## Remaining validation
 
-Test the provisional macOS 14.2 baseline, microphone access denied, Bluetooth access granted and denied in a signed app, empty paired lists, active input and output, and AirPods handoff. The spike creates no taps, starts no audio streams and makes no routing or connection requests. Device and activity notification coverage and the menu bar indicator remain unverified.
+Test the provisional macOS 14.2 baseline, microphone access denied, Bluetooth access granted and denied in a signed app, empty paired lists, active input and output, and AirPods handoff. The spike creates no taps, starts no audio streams and makes no routing or connection requests. Verify the visible menu and activity transitions against controlled playback and capture sessions.
 
 ## References
 
