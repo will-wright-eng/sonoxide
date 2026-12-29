@@ -11,7 +11,7 @@ sonoxide-core = { path = "../core" }
 signal-hook = "0.4"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
-    "std", "NSDate", "NSNotification", "NSRunLoop", "NSString", "NSTimer",
+    "std", "NSBundle", "NSDate", "NSNotification", "NSRunLoop", "NSString", "NSTimer",
 ] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std", "NSApplication", "NSButton", "NSControl", "NSMenu", "NSMenuItem",

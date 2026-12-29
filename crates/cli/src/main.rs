@@ -117,13 +117,14 @@ fn status(out: &mut impl Write, s: &Snapshot) -> io::Result<()> {
             for device in devices {
                 writeln!(
                     out,
-                    "  {}  {}",
+                    "  {}  {} | audio devices matched by UID {}",
                     show(&device.name, Clone::clone),
                     if device.connected {
                         "connected"
                     } else {
                         "disconnected"
-                    }
+                    },
+                    show(&device.uid_matched_device_ids, |ids| format!("{ids:?}"))
                 )?;
             }
         }
@@ -167,6 +168,16 @@ fn render(out: &mut impl Write, cli: &Cli) -> io::Result<()> {
     writeln!(out)
 }
 
+fn reader_closed() -> bool {
+    let mut stdout = libc::pollfd {
+        fd: libc::STDOUT_FILENO,
+        // macOS reports a closed pipe reader only if some event is requested.
+        events: libc::POLLHUP,
+        revents: 0,
+    };
+    unsafe { libc::poll(&mut stdout, 1, 0) == 1 && stdout.revents & libc::POLLHUP != 0 }
+}
+
 fn watch(out: &mut impl Write) -> io::Result<()> {
     use signal_hook::consts::{SIGINT, SIGTERM};
     use std::sync::{
@@ -188,7 +199,11 @@ fn watch(out: &mut impl Write) -> io::Result<()> {
                 writeln!(out)?;
                 out.flush()?;
             }
-            Err(e) if e.is_timeout() => continue,
+            Err(e) if e.is_timeout() => {
+                if reader_closed() {
+                    break;
+                }
+            }
             Err(_) => return Err(io::Error::other("audio observer stopped")),
         }
     }

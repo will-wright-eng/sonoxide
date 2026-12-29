@@ -93,3 +93,33 @@ fn watch_flushes_a_snapshot_and_exits_cleanly_on_interrupt() {
     assert!(record["observed_at_unix_ms"].is_u64());
     assert!(record["processes"].is_object());
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn watch_exits_when_its_reader_closes() {
+    use std::{
+        io::{BufRead, BufReader},
+        process::Stdio,
+        thread,
+        time::Duration,
+    };
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sonoxide"))
+        .arg("watch")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    reader.read_line(&mut String::new()).unwrap();
+    drop(reader);
+    for _ in 0..100 {
+        if let Some(exit) = child.try_wait().unwrap() {
+            assert!(exit.success());
+            return;
+        }
+        thread::sleep(Duration::from_millis(30));
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    panic!("watch kept running without a reader");
+}

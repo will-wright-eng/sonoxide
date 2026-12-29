@@ -1,6 +1,6 @@
 # Sonoxide — Technical Design
 
-**Status:** Draft · 2026-12-28  
+**Status:** Roadmap stages 1–4 implemented, POC validation pending · 2026-12-28  
 **Target:** macOS 14.2+ (provisional, subject to API validation)
 
 ## 1. Motivation
@@ -91,7 +91,7 @@ sonoxide watch --json
 sonoxide watch --json > audio-events.jsonl
 ```
 
-JSON snapshots and newline-delimited event output have a versioned schema. `sonoxide watch --json` writes one record per line with a record type, schema version, generation and observation timestamp. The first record is a full `snapshot`. Each subsequent `changes` record contains the ordered batch for the next generation. After a gap, the stream emits a replacement `snapshot` so readers can replace their local state and continue without a separate status query.
+JSON snapshots and newline-delimited event output have a versioned schema. `sonoxide watch` always streams JSON, so `--json` is optional. It writes one record per line with a record type, schema version, generation and observation timestamp. The first record is a full `snapshot`. Each subsequent `changes` record contains the ordered batch for the next generation. After a gap, the stream emits a replacement `snapshot` so readers can replace their local state and continue without a separate status query.
 
 Diagnostics go to stderr; machine-readable output stays on stdout. Handle Ctrl-C cleanly. Expose deeper native metadata opportunistically, without making it a POC requirement.
 
@@ -143,4 +143,4 @@ Introduce a separate control interface only after observability is validated. Po
 
 Agreed: Rust reusable core with CLI and menu bar; no daemon or persistent storage; general-purpose audio model with Bluetooth enrichment; deeper diagnostics optional in CLI; no inspector window; read-only metadata-first POC; defer experimental/private APIs and Continuity work behind future feature flags.
 
-Proposed defaults requiring implementation validation: macOS 14.2+ baseline, exact crate dependencies and API selectors, command syntax, event queue design, menu layout, local build/distribution workflow and acceptance test details. No native code or hardware behavior has been tested as part of this design draft.
+Proposed defaults requiring implementation validation: macOS 14.2+ baseline, exact crate dependencies and API selectors, command syntax, event queue design, menu layout, local build/distribution workflow and acceptance test details. Observed native behavior and remaining validation are recorded in the [API spike](api-spike.md).

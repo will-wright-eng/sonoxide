@@ -349,6 +349,7 @@ name = "sonoxide-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "libc",
  "serde_json",
  "signal-hook",
  "sonoxide-core",

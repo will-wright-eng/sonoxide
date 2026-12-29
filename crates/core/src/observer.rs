@@ -8,6 +8,7 @@ use std::{
 pub struct Subscription<T = Event> {
     records: Receiver<T>,
     stop: Sender<()>,
+    wake: Sender<()>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -17,6 +18,10 @@ impl<T> Subscription<T> {
         timeout: Duration,
     ) -> Result<T, crossbeam_channel::RecvTimeoutError> {
         self.records.recv_timeout(timeout)
+    }
+
+    pub fn refresh(&self) {
+        let _ = self.wake.try_send(());
     }
 }
 
@@ -83,6 +88,7 @@ fn start<S: Source, T>(
 ) -> Reading<Subscription<T>> {
     let (stop, shutdown) = bounded(1);
     let (wake, invalidated) = bounded(1);
+    let refresh = wake.clone();
     let (ready, initialized) = bounded(1);
     let worker = thread::Builder::new()
         .name("sonoxide-observer".into())
@@ -118,6 +124,7 @@ fn start<S: Source, T>(
     let subscription = Subscription {
         records,
         stop,
+        wake: refresh,
         worker: Some(worker),
     };
     initialized.recv().map_err(|_| Issue::Unavailable)??;

@@ -3,7 +3,7 @@ use serde::Serialize;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
-pub use macos::{devices, processes, snapshot};
+pub use macos::{BluetoothAccessRequest, bluetooth_access, devices, processes, snapshot};
 
 pub type Reading<T> = Result<T, Issue>;
 
@@ -76,6 +76,7 @@ pub struct BluetoothDevice {
     pub address: Reading<String>,
     pub name: Reading<String>,
     pub connected: bool,
+    pub uid_matched_device_ids: Reading<Vec<u32>>,
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -93,6 +94,7 @@ pub fn processes() -> Reading<Vec<AudioProcess>> {
     Err(Issue::Unsupported)
 }
 
+mod association;
 mod events;
 pub use events::{Change, Event};
 mod observer;

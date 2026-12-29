@@ -11,6 +11,7 @@ pub enum Input {
 pub struct Menu {
     pub input: Input,
     pub sections: Vec<(&'static str, Vec<String>)>,
+    pub bluetooth_undetermined: bool,
 }
 
 fn issue(error: Issue) -> String {
@@ -130,6 +131,7 @@ impl Menu {
         Self {
             input: Input::Unknown,
             sections: vec![("Audio observation", vec![message.into()])],
+            bluetooth_undetermined: false,
         }
     }
 
@@ -165,12 +167,16 @@ impl Menu {
                 .iter()
                 .map(|d| {
                     format!(
-                        "{}  ·  {}",
+                        "{}  ·  {}{}",
                         d.name.as_deref().unwrap_or("Unnamed device"),
                         if d.connected {
                             "Connected"
                         } else {
                             "Disconnected"
+                        },
+                        match &d.uid_matched_device_ids {
+                            Ok(ids) if !ids.is_empty() => "  ·  Audio device available",
+                            _ => "",
                         }
                     )
                 })
@@ -202,6 +208,7 @@ impl Menu {
         Self {
             input: indicator(visible_processes(s)),
             sections,
+            bluetooth_undetermined: s.bluetooth == Err(Issue::PermissionUndetermined),
         }
     }
 }
@@ -307,10 +314,17 @@ mod tests {
             name: Ok("Headset".into()),
             address: Err(Issue::Unavailable),
             connected: true,
+            uid_matched_device_ids: Ok(vec![2]),
         }]);
         let menu = Menu::from_snapshot(&s, 1000, |_| None);
         assert!(menu.sections[1].1[0].contains("Device unknown"));
         assert!(menu.sections[2].1[0].contains("No device reported"));
-        assert!(menu.sections[4].1[0].contains("Connected"));
+        assert_eq!(
+            menu.sections[4].1,
+            ["Headset  ·  Connected  ·  Audio device available"]
+        );
+        assert!(!menu.bluetooth_undetermined);
+        s.bluetooth = Err(Issue::PermissionUndetermined);
+        assert!(Menu::from_snapshot(&s, 1000, |_| None).bluetooth_undetermined);
     }
 }

@@ -212,6 +212,11 @@ fn invalidations_during_initialization_are_coalesced_and_drop_joins_worker() {
         sub.recv_timeout(timeout),
         Ok(Event::Changes { generation: 1, .. })
     ));
+    sub.refresh();
+    assert!(matches!(
+        sub.recv_timeout(timeout),
+        Ok(Event::Changes { generation: 2, .. })
+    ));
     drop(sub);
     assert!(done.try_recv().is_ok());
 }

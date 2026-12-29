@@ -5,10 +5,12 @@ use objc2::{
 };
 use objc2_app_kit::*;
 use objc2_foundation::{
-    NSNotification, NSObject, NSObjectProtocol, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer,
-    ns_string,
+    NSBundle, NSNotification, NSObject, NSObjectProtocol, NSRunLoop, NSRunLoopCommonModes,
+    NSString, NSTimer, ns_string,
 };
-use sonoxide_core::{Snapshot, Subscription, subscribe_snapshots};
+use sonoxide_core::{
+    BluetoothAccessRequest, Issue, Snapshot, Subscription, bluetooth_access, subscribe_snapshots,
+};
 use std::{
     cell::{Cell, RefCell},
     sync::{
@@ -24,6 +26,7 @@ struct State {
     displayed: RefCell<Option<Menu>>,
     observed: Cell<u64>,
     stop: Arc<AtomicBool>,
+    bluetooth_request: RefCell<Option<BluetoothAccessRequest>>,
 }
 
 define_class!(
@@ -48,10 +51,24 @@ define_class!(
                 NSApplication::sharedApplication(self.mtm()).terminate(None);
                 return;
             }
+            self.finish_bluetooth_request();
             self.update();
+        }
+
+        #[unsafe(method(requestBluetooth:))]
+        fn request_bluetooth(&self, _: &NSMenuItem) {
+            let request = BluetoothAccessRequest::new(self.mtm());
+            self.ivars().bluetooth_request.replace(Some(request));
         }
     }
 );
+
+// Requesting access without a usage description terminates the process.
+fn can_request_bluetooth() -> bool {
+    NSBundle::mainBundle()
+        .objectForInfoDictionaryKey(ns_string!("NSBluetoothAlwaysUsageDescription"))
+        .is_some()
+}
 
 fn app_name(pid: i32) -> Option<String> {
     NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?
@@ -60,6 +77,19 @@ fn app_name(pid: i32) -> Option<String> {
 }
 
 impl Controller {
+    fn finish_bluetooth_request(&self) {
+        let state = self.ivars();
+        if state.bluetooth_request.borrow().is_none()
+            || bluetooth_access() == Err(Issue::PermissionUndetermined)
+        {
+            return;
+        }
+        state.bluetooth_request.take();
+        if let Some(subscription) = state.subscription.borrow().as_ref() {
+            subscription.refresh();
+        }
+    }
+
     fn update(&self) {
         let state = self.ivars();
         let now = SystemTime::now()
@@ -91,13 +121,14 @@ impl Controller {
             }
         };
         if state.displayed.borrow().as_ref() != Some(&view) {
-            render(self.mtm(), &state.item, &view);
+            render(self, &state.item, &view);
             state.displayed.replace(Some(view));
         }
     }
 }
 
-fn render(mtm: MainThreadMarker, item: &NSStatusItem, view: &Menu) {
+fn render(controller: &Controller, item: &NSStatusItem, view: &Menu) {
+    let mtm = controller.mtm();
     let (title, tooltip) = match view.input {
         Input::Active => ("● IN", "Sonoxide · Audio input active"),
         Input::Idle => ("○ IN", "Sonoxide · Audio input idle"),
@@ -122,6 +153,15 @@ fn render(mtm: MainThreadMarker, item: &NSStatusItem, view: &Menu) {
             menu.addItem(&entry);
         }
         menu.addItem(&NSMenuItem::separatorItem(mtm));
+    }
+    if view.bluetooth_undetermined && can_request_bluetooth() {
+        let entry = NSMenuItem::new(mtm);
+        entry.setTitle(ns_string!("Allow Bluetooth Access…"));
+        unsafe {
+            entry.setTarget(Some(controller));
+            entry.setAction(Some(sel!(requestBluetooth:)));
+        }
+        menu.addItem(&entry);
     }
     // The responder chain routes terminate: to NSApplication with the menu item as sender.
     unsafe {
@@ -153,6 +193,7 @@ pub fn run() -> Result<(), String> {
         displayed: RefCell::new(None),
         observed: 0.into(),
         stop,
+        bluetooth_request: RefCell::new(None),
     });
     let controller: Retained<Controller> = unsafe { msg_send![super(controller), init] };
     app.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
