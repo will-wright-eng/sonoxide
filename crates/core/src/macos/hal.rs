@@ -17,7 +17,7 @@ fn check(status: i32) -> Reading<()> {
     }
 }
 
-fn address(selector: u32, scope: u32) -> AudioObjectPropertyAddress {
+pub(super) fn address(selector: u32, scope: u32) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress {
         mSelector: selector,
         mScope: scope,

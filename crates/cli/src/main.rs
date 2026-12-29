@@ -20,6 +20,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Stream a snapshot followed by ordered changes as JSON Lines
+    Watch,
     /// Show audio defaults, devices, processes and paired Bluetooth devices
     Status,
     /// List HAL audio devices and stream capabilities
@@ -132,6 +134,7 @@ fn status(out: &mut impl Write, s: &Snapshot) -> io::Result<()> {
 
 fn render(out: &mut impl Write, cli: &Cli) -> io::Result<()> {
     match cli.command {
+        Command::Watch => return watch(out),
         Command::Status => {
             let s = snapshot()
                 .map_err(|e| io::Error::other(format!("Cannot observe macOS audio: {e:?}")))?;
@@ -162,6 +165,34 @@ fn render(out: &mut impl Write, cli: &Cli) -> io::Result<()> {
         }
     }
     writeln!(out)
+}
+
+fn watch(out: &mut impl Write) -> io::Result<()> {
+    use signal_hook::consts::{SIGINT, SIGTERM};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    use std::time::Duration;
+
+    let stop = Arc::new(AtomicBool::new(false));
+    for signal in [SIGINT, SIGTERM] {
+        signal_hook::flag::register(signal, stop.clone())?;
+    }
+    let subscription = sonoxide_core::subscribe()
+        .map_err(|e| io::Error::other(format!("Cannot subscribe to macOS audio: {e:?}")))?;
+    while !stop.load(Ordering::Relaxed) {
+        match subscription.recv_timeout(Duration::from_millis(100)) {
+            Ok(event) => {
+                serde_json::to_writer(&mut *out, &event)?;
+                writeln!(out)?;
+                out.flush()?;
+            }
+            Err(e) if e.is_timeout() => continue,
+            Err(_) => return Err(io::Error::other("audio observer stopped")),
+        }
+    }
+    Ok(())
 }
 
 fn main() -> ExitCode {
@@ -201,6 +232,7 @@ mod tests {
         let snapshot = Snapshot {
             schema_version: 1,
             generation: 0,
+            listener_errors: vec![],
             observed_at_unix_ms: 123,
             defaults: SystemDefaults {
                 input: Ok(Some(42)),

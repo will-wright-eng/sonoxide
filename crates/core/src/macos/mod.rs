@@ -9,6 +9,7 @@ pub fn snapshot() -> Reading<Snapshot> {
     Ok(Snapshot {
         schema_version: 1,
         generation: 0,
+        listener_errors: vec![],
         observed_at_unix_ms: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| Issue::Unavailable)?
@@ -19,3 +20,6 @@ pub fn snapshot() -> Reading<Snapshot> {
         bluetooth: bluetooth::paired(),
     })
 }
+
+mod listeners;
+pub(crate) use listeners::Listeners;

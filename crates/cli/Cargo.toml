@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+signal-hook = "0.4"
 sonoxide-core = { path = "../core" }
 serde_json = "1"
 clap = { version = "4", features = ["derive"] }

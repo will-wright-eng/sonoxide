@@ -1,9 +1,9 @@
-.PHONY: build status devices processes fmt lint test check
+.PHONY: build status devices processes watch fmt lint test check
 
 build:
 	cargo build --workspace
 
-status devices processes:
+status devices processes watch:
 	@cargo run --quiet -- $@ $(ARGS)
 
 fmt:

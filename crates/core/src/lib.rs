@@ -7,7 +7,7 @@ pub use macos::{devices, processes, snapshot};
 
 pub type Reading<T> = Result<T, Issue>;
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Issue {
     Unsupported,
@@ -18,25 +18,35 @@ pub enum Issue {
     Hal(i32),
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Snapshot {
     pub schema_version: u32,
     pub generation: u64,
     pub observed_at_unix_ms: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub listener_errors: Vec<ListenerError>,
     pub defaults: SystemDefaults,
     pub devices: Reading<Vec<AudioDevice>>,
     pub processes: Reading<Vec<AudioProcess>>,
     pub bluetooth: Reading<Vec<BluetoothDevice>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListenerError {
+    pub object_id: u32,
+    pub selector: u32,
+    pub scope: u32,
+    pub status: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SystemDefaults {
     pub input: Reading<Option<u32>>,
     pub output: Reading<Option<u32>>,
     pub system_output: Reading<Option<u32>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AudioDevice {
     pub id: u32,
     pub uid: Reading<String>,
@@ -46,7 +56,7 @@ pub struct AudioDevice {
     pub transport: Reading<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AudioProcess {
     pub id: u32,
     pub pid: Reading<i32>,
@@ -55,13 +65,13 @@ pub struct AudioProcess {
     pub output: Activity,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Activity {
     pub running: Reading<bool>,
     pub observed_device_ids: Reading<Vec<u32>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BluetoothDevice {
     pub address: Reading<String>,
     pub name: Reading<String>,
@@ -82,3 +92,8 @@ pub fn devices() -> Reading<Vec<AudioDevice>> {
 pub fn processes() -> Reading<Vec<AudioProcess>> {
     Err(Issue::Unsupported)
 }
+
+mod events;
+pub use events::{Change, Event};
+mod observer;
+pub use observer::{Subscription, subscribe};

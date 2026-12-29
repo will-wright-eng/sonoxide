@@ -10,7 +10,7 @@ cargo run -- processes
 cargo test --workspace
 ```
 
-All three commands accept `--json`. Each invocation takes one sample. Full snapshots start at generation zero and timestamp the start of observation in Unix milliseconds. HAL reads are sequential, so a device or process may disappear during a sample. The provisional schema wraps readings in `{"Ok": value}` or `{"Err": reason}`. A successful null default means HAL returned object ID zero. An empty successful association list means the query returned no IDs. Numeric HAL errors preserve the OSStatus.
+All three snapshot commands accept `--json`. Each snapshot command takes one sample. Full snapshots start at generation zero and timestamp the start of observation in Unix milliseconds. HAL reads are sequential, so a device or process may disappear during a sample. The provisional schema wraps readings in `{"Ok": value}` or `{"Err": reason}`. A successful null default means HAL returned object ID zero. An empty successful association list means the query returned no IDs. Numeric HAL errors preserve the OSStatus.
 
 ## Findings
 
@@ -21,9 +21,22 @@ Tested on macOS 27.3.1 with SDK 27.3. The unrestricted CLI observed seven device
 - The adapter checks `CBManager.authorization` before calling IOBluetooth. This conservative gate avoids requesting access. It reported denied in the sandbox and undetermined outside it. Whether this check accurately predicts IOBluetooth access needs validation. The authorized path uses typed Objective-C messages through `objc2` for paired devices, addresses, names and local connection flags. The SDK documents a nil paired list when no devices are paired.
 - Only `status` queries Bluetooth. Its JSON can contain system-wide paired device addresses, HAL UIDs and process metadata. Treat redirected output as private. No association is inferred from names or defaults.
 
+## Live observation
+
+Run `make watch` or `cargo run -- watch --json`. Both stream JSON Lines to stdout. Stop with Ctrl-C. A new subscription starts its own observer and generation sequence.
+
+1. Replace local state on every `snapshot`, including the first record.
+2. Apply each `changes` array in order as one generation. Each record includes `schema_version`, `generation` and `observed_at_unix_ms`. Unchanged samples emit nothing.
+3. Key devices and processes by HAL ID. Additions and metadata changes carry whole objects. A removal carries the ID. Activity and association updates replace both directions of the corresponding process field. Defaults, Bluetooth, listener errors and list resets replace their entire section. An absent `listener_errors` field on a snapshot means no registration errors were reported.
+4. The worker queues up to 32 records. On overflow it discards pending records and queues a current snapshot. The next batch follows that snapshot's generation. A consumer that independently loses records must resubscribe to obtain a new baseline.
+
+Core Audio notifications trigger a fresh sample after a 40 ms coalescing window. The worker also samples after 15 seconds without notifications to cover Bluetooth and unavailable listeners. Short transitions can be missed. Bluetooth has no dedicated notification listener yet.
+
+On the unrestricted test Mac, starting a second watcher produced a `process_added` event in the first watcher. Stopping the second produced `process_removed` in the following generation. Neither watcher reported registration errors. Both exited successfully on SIGINT.
+
 ## Remaining validation
 
-Test the provisional macOS 14.2 baseline, microphone access denied, Bluetooth access granted and denied in a signed app, empty paired lists, active input and output, and AirPods handoff. The spike creates no taps, starts no audio streams and makes no routing or connection requests. It does not yet test notification coverage or provide a live activity indicator.
+Test the provisional macOS 14.2 baseline, microphone access denied, Bluetooth access granted and denied in a signed app, empty paired lists, active input and output, and AirPods handoff. The spike creates no taps, starts no audio streams and makes no routing or connection requests. Device and activity notification coverage and the menu bar indicator remain unverified.
 
 ## References
 
