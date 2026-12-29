@@ -1,6 +1,6 @@
 # Sonoxide — Release Process
 
-**Status:** Accepted, implementation blocked on POC validation · 2026-12-28
+**Status:** Release automation implemented, first release blocked on POC validation · 2026-12-28
 
 ## 1. Decision
 
@@ -50,10 +50,12 @@ Do not use `release-type: rust`. Its updater rejects a root `Cargo.toml` without
 
 ```json
 {
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "packages": {
     ".": {
       "release-type": "simple",
       "package-name": "sonoxide",
+      "initial-version": "0.1.0",
       "include-component-in-tag": false,
       "bump-minor-pre-major": true,
       "extra-files": [
@@ -65,20 +67,33 @@ Do not use `release-type: rust`. Its updater rejects a root `Cargo.toml` without
 }
 ```
 
-Both paths were run through the release-please 17.9.0 updaters against this repository. They changed the workspace version and the three `sonoxide-*` lock entries, and nothing else.
+`initial-version` applies only while `.release-please-manifest.json` is empty, so the first release is 0.1.0 whatever commits precede it. release-please maintains the manifest from then on.
+
+The config was run through release-please 17.13.1 with GitHub stubbed. The first release proposes 0.1.0. A later bump changes the workspace version and the three `sonoxide-*` lock entries in the Cargo files, and nothing else there.
 
 `simple` also maintains `version.txt` if that file exists. Do not add one.
 
 ## 5. Changes required
 
 1. **License.** Done: `LICENSE` and the Cargo manifests declare GPL-3.0-or-later.
-2. **Bundle version.** `Info.plist` hardcodes `0.1.0`. Have `make app` write `CFBundleShortVersionString` and `CFBundleVersion` from the Cargo version with `plutil -replace`, before signing.
-3. **Locked bundle build.** Add `--locked` to the `cargo build` in `make app`, so Homebrew builds the tested dependencies. The formula runs this target without network access, so it must not download anything.
-4. **Release workflow.** Add `release.yml`, `release-please-config.json` and `.release-please-manifest.json`, with actions pinned by SHA.
-5. **CI on the release PR.** GitHub does not start `pull_request` workflows for PRs opened with `GITHUB_TOKEN`. Add `workflow_dispatch` to `ci.yml` and have `release.yml` dispatch it on the release branch, as the tap's livecheck does for `audit.yml`. This avoids a personal token.
-6. **Repository settings.** Allow Actions to create PRs, which is currently off. Require the `hooks` and `check` jobs in the `main` ruleset. Enable immutable releases and add a tag ruleset that blocks updating or deleting `v*`, because the formula pins the checksum of the tag's archive. Fix a bad release with a new patch version, never by moving its tag.
-7. **First release.** Put `Release-As: 0.1.0` in the footer of the commit that lands on `main`. Otherwise the existing `feat:` commits produce a later version.
-8. **Formula.** Add `Formula/sonoxide.rb` to the tap after `v0.1.0` exists, because it needs the archive checksum.
+2. **Bundle version.** Done: `make app` writes `CFBundleShortVersionString` and `CFBundleVersion` from the workspace version before signing. The values in `Info.plist` are placeholders.
+3. **Locked bundle build.** Done: `make app` builds with `--locked`. The formula runs this target without network access, so it must not download anything.
+4. **Release workflow.** Done: `release.yml` maintains the release PR and creates the tag and GitHub release when it merges.
+5. **CI on the release PR.** Done: GitHub does not start `pull_request` workflows for PRs opened with `GITHUB_TOKEN`, so `release.yml` dispatches `ci.yml` on the release branch. This avoids a personal token.
+6. **Repository settings.** Pending:
+   - Allow Actions to create PRs before `release.yml` reaches `main`. Otherwise its first run fails.
+   - Require the `hooks` and `check` jobs in the `main` ruleset.
+   - Enable immutable releases and add a tag ruleset that blocks updating or deleting `v*`, because the formula pins the checksum of the tag's archive. Fix a bad release with a new patch version, never by moving its tag.
+7. **First release.** Pending: leave the `0.1.0` release PR open until the POC validation passes, then merge it.
+8. **Formula.** Pending: add `Formula/sonoxide.rb` to the tap after `v0.1.0` exists, because it needs the archive checksum.
+
+To allow Actions to create PRs while keeping the default token read-only:
+
+```sh
+gh api -X PUT repos/will-wright-eng/sonoxide/actions/permissions/workflow \
+  -f default_workflow_permissions=read \
+  -F can_approve_pull_request_reviews=true
+```
 
 ## 6. Formula draft
 
@@ -165,7 +180,7 @@ Start with this manual step. Triggering it from `release.yml` needs a token with
 ## 8. Resolved decisions
 
 - **License:** GPL-3.0-or-later, matching `loch`.
-- **Timing:** the release flow waits for the POC validation in the [technical design](specification.md), because the macOS 14.2 baseline is still untested. Sections 4 to 7 stay unimplemented until then.
+- **Timing:** the first release waits for the POC validation in the [technical design](specification.md), because the macOS 14.2 baseline is still untested. The automation is in place before then because nothing is released until the release PR is merged.
 
 ## References
 
