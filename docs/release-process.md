@@ -14,6 +14,8 @@ Use release-please to version from Conventional Commits, and ship through the ex
 | Artifacts | GitHub source archive only | Homebrew builds locally, so notarization is not needed |
 | Homebrew | One formula with the CLI and `Sonoxide.app` | Same pattern as `disktree` |
 
+The CLI is the formula's primary output and the app is an optional extra. Homebrew's policy does not accept formulae whose main output is an `.app`. The target is the personal tap, not `homebrew/core`.
+
 Not in scope: crates.io, prebuilt binaries, bottles, and a notarized cask. A cask becomes worthwhile when people without Homebrew or a compiler need the app. It requires a paid Apple Developer ID.
 
 ## 2. Flow
@@ -71,10 +73,10 @@ Both paths were run through the release-please 17.9.0 updaters against this repo
 
 1. **License.** Done: `LICENSE` and the Cargo manifests declare GPL-3.0-or-later.
 2. **Bundle version.** `Info.plist` hardcodes `0.1.0`. Have `make app` write `CFBundleShortVersionString` and `CFBundleVersion` from the Cargo version with `plutil -replace`, before signing.
-3. **Locked bundle build.** Add `--locked` to the `cargo build` in `make app`, so Homebrew builds the tested dependencies.
+3. **Locked bundle build.** Add `--locked` to the `cargo build` in `make app`, so Homebrew builds the tested dependencies. The formula runs this target without network access, so it must not download anything.
 4. **Release workflow.** Add `release.yml`, `release-please-config.json` and `.release-please-manifest.json`, with actions pinned by SHA.
 5. **CI on the release PR.** GitHub does not start `pull_request` workflows for PRs opened with `GITHUB_TOKEN`. Add `workflow_dispatch` to `ci.yml` and have `release.yml` dispatch it on the release branch, as the tap's livecheck does for `audit.yml`. This avoids a personal token.
-6. **Repository settings.** Allow Actions to create PRs, which is currently off. Require the `hooks` and `check` jobs in the `main` ruleset.
+6. **Repository settings.** Allow Actions to create PRs, which is currently off. Require the `hooks` and `check` jobs in the `main` ruleset. Enable immutable releases and add a tag ruleset that blocks updating or deleting `v*`, because the formula pins the checksum of the tag's archive. Fix a bad release with a new patch version, never by moving its tag.
 7. **First release.** Put `Release-As: 0.1.0` in the footer of the commit that lands on `main`. Otherwise the existing `feat:` commits produce a later version.
 8. **Formula.** Add `Formula/sonoxide.rb` to the tap after `v0.1.0` exists, because it needs the archive checksum.
 
@@ -97,7 +99,14 @@ class Sonoxide < Formula
   depends_on "rust" => :build
   depends_on macos: :sonoma
 
+  deny_network_access!
+
+  def fetch
+    system "cargo", "fetch", *std_cargo_fetch_args
+  end
+
   def install
+    ENV["CARGO_NET_OFFLINE"] = "true"
     system "cargo", "install", *std_cargo_args(path: "crates/cli")
     system "make", "app"
     prefix.install "target/Sonoxide.app"
@@ -106,7 +115,8 @@ class Sonoxide < Formula
   def caveats
     <<~EOS
       To open Sonoxide.app from Finder, link it into ~/Applications:
-        ln -sf #{opt_prefix}/Sonoxide.app ~/Applications/Sonoxide.app
+        mkdir -p ~/Applications
+        ln -sfn #{opt_prefix}/Sonoxide.app ~/Applications/Sonoxide.app
       The app is ad-hoc signed, so macOS may ask for Bluetooth access
       again after an upgrade.
     EOS
@@ -114,11 +124,33 @@ class Sonoxide < Formula
 
   test do
     assert_match version.to_s, shell_output("#{bin}/sonoxide --version")
+    assert_equal 1, JSON.parse(shell_output("#{bin}/sonoxide devices --json"))["schema_version"]
+    assert_match version.to_s, (prefix/"Sonoxide.app/Contents/Info.plist").read
+    system "codesign", "--verify", "--strict", prefix/"Sonoxide.app"
   end
 end
 ```
 
-`:sonoma` admits macOS 14.0 and 14.1, while the app requires 14.2. The formula has not been run under Homebrew. The equivalent `cargo install` and `make app` commands succeed locally.
+How this follows Homebrew's conventions:
+
+- **Network:** `fetch` downloads the locked crates, and `deny_network_access!` blocks the network for the build and test. `std_cargo_args` adds `--offline` by itself, but `make app` needs `CARGO_NET_OFFLINE`.
+- **Test:** Homebrew considers a `--version` check alone a bad test, so the test also reads audio devices as JSON. It checks only the schema version, because CI machines and sandboxes may have no devices. Update the assertion when `schema_version` changes.
+- **Bundle:** the test fails if the bundle version drifts from the tag, or if installation breaks the signature.
+- **Caveats:** `ln -sfn` replaces an existing link. With plain `-sf`, running the command again would create a link inside the signed bundle.
+- **macOS version:** `:sonoma` admits macOS 14.0 and 14.1, while the app requires 14.2. Homebrew supports only macOS 15 and later, so Sonoma installs are best effort.
+
+The draft passes `brew style`. It has not been audited, installed or tested under Homebrew, which needs a published tag. The equivalent Cargo and `make app` commands succeed locally with network access blocked.
+
+Before opening the formula PR, run these from a tap checkout with the formula in place:
+
+```sh
+brew style will-wright-eng/tap/sonoxide
+brew audit --strict --new --online will-wright-eng/tap/sonoxide
+brew install --build-from-source will-wright-eng/tap/sonoxide
+brew test will-wright-eng/tap/sonoxide
+```
+
+The tap's CI runs `brew audit --strict` without `--new`, so the new-formula checks only happen here. Homebrew's notability check applies only to `homebrew/core`.
 
 ## 7. Tap updates
 
@@ -144,4 +176,8 @@ Start with this manual step. Triggering it from `release.yml` needs a token with
 - [release-please: Rust manifest updater](https://github.com/googleapis/release-please/blob/main/src/updaters/rust/cargo-toml.ts)
 - [GitHub: triggering a workflow from a workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
 - [Homebrew Formula Cookbook](https://docs.brew.sh/Formula-Cookbook)
+- [Homebrew: Rust formulae](https://docs.brew.sh/Language-Specific-Formulae#rust)
+- [Homebrew: Acceptable Formulae](https://docs.brew.sh/Acceptable-Formulae)
+- [Homebrew: Support Tiers](https://docs.brew.sh/Support-Tiers)
+- [GitHub: immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)
 - [Tap formula design](https://github.com/will-wright-eng/homebrew-tap/blob/main/docs/design-doc.md)
