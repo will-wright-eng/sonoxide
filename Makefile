@@ -31,6 +31,7 @@ app: ## Build and sign target/Sonoxide.app (ad-hoc unless SIGN_IDENTITY is set)
 	MACOSX_DEPLOYMENT_TARGET=14.2 cargo build --release -p sonoxide-menubar --target-dir target/app
 	mkdir -p $(APP)/Contents/MacOS
 	cp crates/menubar/Info.plist $(APP)/Contents/Info.plist
+	rm -f $(APP)/Contents/MacOS/sonoxide-menubar
 	cp target/app/release/sonoxide-menubar $(APP)/Contents/MacOS/sonoxide-menubar
 	codesign --force --sign "$(SIGN_IDENTITY)" $(APP)
 

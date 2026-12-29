@@ -1,4 +1,4 @@
-use sonoxide_core::{AudioProcess, Issue, Reading, Snapshot};
+use sonoxide_core::{AudioDevice, AudioProcess, Issue, Reading, Snapshot};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Input {
@@ -47,6 +47,15 @@ fn indicator(processes: Reading<&[AudioProcess]>) -> Input {
     }
 }
 
+fn same_hardware(s: &Snapshot, a: u32, b: u32) -> bool {
+    a == b
+        || s.bluetooth.iter().flatten().any(|d| {
+            d.uid_matched_device_ids
+                .as_ref()
+                .is_ok_and(|ids| ids.contains(&a) && ids.contains(&b))
+        })
+}
+
 fn device_name(s: &Snapshot, id: u32) -> String {
     let missing = || format!("Device #{id}");
     let Ok(devices) = &s.devices else {
@@ -60,7 +69,7 @@ fn device_name(s: &Snapshot, id: u32) -> String {
     };
     if devices
         .iter()
-        .any(|other| other.id != id && other.name == device.name)
+        .any(|other| other.name == device.name && !same_hardware(s, id, other.id))
     {
         format!("{name} #{id}")
     } else {
@@ -126,6 +135,67 @@ fn active(s: &Snapshot, input: bool, name: &impl Fn(i32) -> Option<String>) -> V
     rows
 }
 
+fn any(mut flags: impl Iterator<Item = Reading<bool>> + Clone) -> Reading<bool> {
+    if flags.clone().any(|flag| flag == Ok(true)) {
+        return Ok(true);
+    }
+    flags.find(Result::is_err).unwrap_or(Ok(false))
+}
+
+fn device_rows(s: &Snapshot) -> Vec<String> {
+    let devices = match &s.devices {
+        Err(e) => return vec![issue(*e)],
+        Ok(list) if list.is_empty() => return vec!["None reported".into()],
+        Ok(list) => list,
+    };
+    let mut groups: Vec<Vec<&AudioDevice>> = vec![];
+    for d in devices {
+        match groups.iter_mut().find(|g| same_hardware(s, g[0].id, d.id)) {
+            Some(group) => group.push(d),
+            None => groups.push(vec![d]),
+        }
+    }
+    groups
+        .iter()
+        .map(|group| {
+            let input = any(group.iter().map(|d| d.input));
+            let output = any(group.iter().map(|d| d.output));
+            let direction = match (input, output) {
+                (Ok(true), Ok(true)) => "Input and output",
+                (Ok(true), Ok(false)) => "Input",
+                (Ok(false), Ok(true)) => "Output",
+                (Ok(false), Ok(false)) => "No streams",
+                _ => "Capabilities unknown",
+            };
+            format!("{}  ·  {direction}", device_name(s, group[0].id))
+        })
+        .collect()
+}
+
+fn bluetooth_rows(s: &Snapshot) -> Vec<String> {
+    let devices = match &s.bluetooth {
+        Err(e) => return vec![issue(*e)],
+        Ok(list) => list,
+    };
+    let rows: Vec<_> = devices
+        .iter()
+        .filter(|d| d.connected)
+        .filter_map(|d| {
+            let name = d.name.as_deref().unwrap_or("Unnamed device");
+            match &d.uid_matched_device_ids {
+                Ok(ids) if ids.is_empty() => None,
+                Ok(_) => Some(format!("{name}  ·  Connected")),
+                Err(_) => Some(format!("{name}  ·  Connected  ·  Audio device unknown")),
+            }
+        })
+        .collect();
+    if rows.is_empty() {
+        vec!["No connected audio devices".into()]
+    } else {
+        rows
+    }
+}
+
 impl Menu {
     pub fn unavailable(message: &str) -> Self {
         Self {
@@ -143,45 +213,8 @@ impl Menu {
         if Self::stale(s.observed_at_unix_ms, now) {
             return Self::unavailable("Observations are stale");
         }
-        let mut devices = vec![];
-        match &s.devices {
-            Err(e) => devices.push(issue(*e)),
-            Ok(list) if list.is_empty() => devices.push("None reported".into()),
-            Ok(list) => {
-                for d in list {
-                    let direction = match (d.input, d.output) {
-                        (Ok(true), Ok(true)) => "Input and output",
-                        (Ok(true), Ok(false)) => "Input",
-                        (Ok(false), Ok(true)) => "Output",
-                        (Ok(false), Ok(false)) => "No streams",
-                        _ => "Capabilities unknown",
-                    };
-                    devices.push(format!("{}  ·  {direction}", device_name(s, d.id)));
-                }
-            }
-        }
-        let bluetooth = match &s.bluetooth {
-            Err(e) => vec![issue(*e)],
-            Ok(list) if list.is_empty() => vec!["No paired devices".into()],
-            Ok(list) => list
-                .iter()
-                .map(|d| {
-                    format!(
-                        "{}  ·  {}{}",
-                        d.name.as_deref().unwrap_or("Unnamed device"),
-                        if d.connected {
-                            "Connected"
-                        } else {
-                            "Disconnected"
-                        },
-                        match &d.uid_matched_device_ids {
-                            Ok(ids) if !ids.is_empty() => "  ·  Audio device available",
-                            _ => "",
-                        }
-                    )
-                })
-                .collect(),
-        };
+        let devices = device_rows(s);
+        let bluetooth = bluetooth_rows(s);
         let mut sections = vec![
             (
                 "System defaults",
@@ -216,7 +249,7 @@ impl Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sonoxide_core::{Activity, AudioDevice, BluetoothDevice, SystemDefaults};
+    use sonoxide_core::{Activity, BluetoothDevice, SystemDefaults};
 
     fn sample(flags: &[Reading<bool>]) -> Snapshot {
         let processes = flags
@@ -319,12 +352,51 @@ mod tests {
         let menu = Menu::from_snapshot(&s, 1000, |_| None);
         assert!(menu.sections[1].1[0].contains("Device unknown"));
         assert!(menu.sections[2].1[0].contains("No device reported"));
-        assert_eq!(
-            menu.sections[4].1,
-            ["Headset  ·  Connected  ·  Audio device available"]
-        );
+        assert_eq!(menu.sections[4].1, ["Headset  ·  Connected"]);
         assert!(!menu.bluetooth_undetermined);
         s.bluetooth = Err(Issue::PermissionUndetermined);
         assert!(Menu::from_snapshot(&s, 1000, |_| None).bluetooth_undetermined);
+    }
+
+    fn paired(name: &str, connected: bool, matched: Reading<Vec<u32>>) -> BluetoothDevice {
+        BluetoothDevice {
+            address: Err(Issue::Unavailable),
+            name: Ok(name.into()),
+            connected,
+            uid_matched_device_ids: matched,
+        }
+    }
+
+    #[test]
+    fn matched_halves_share_one_row_and_need_no_id_suffix() {
+        let mut s = sample(&[]);
+        let devices = s.devices.as_mut().unwrap();
+        devices[0].output = Ok(false);
+        devices[1].input = Ok(false);
+        let separate = Menu::from_snapshot(&s, 1000, |_| None);
+        assert_eq!(
+            separate.sections[3].1,
+            ["Loopback #1  ·  Input", "Loopback #2  ·  Output"]
+        );
+        s.bluetooth = Ok(vec![paired("Headset", true, Ok(vec![1, 2]))]);
+        let merged = Menu::from_snapshot(&s, 1000, |_| None);
+        assert_eq!(merged.sections[3].1, ["Loopback  ·  Input and output"]);
+        assert_eq!(merged.sections[0].1[0], "Input  ·  Loopback");
+    }
+
+    #[test]
+    fn bluetooth_lists_connected_audio_and_keeps_unknown_matches() {
+        let mut s = sample(&[]);
+        s.bluetooth = Ok(vec![
+            paired("Mouse", true, Ok(vec![])),
+            paired("Old headset", false, Ok(vec![])),
+        ]);
+        let rows = |s: &Snapshot| Menu::from_snapshot(s, 1000, |_| None).sections[4].1.clone();
+        assert_eq!(rows(&s), ["No connected audio devices"]);
+        s.bluetooth
+            .as_mut()
+            .unwrap()
+            .push(paired("Mystery", true, Err(Issue::Unavailable)));
+        assert_eq!(rows(&s), ["Mystery  ·  Connected  ·  Audio device unknown"]);
     }
 }

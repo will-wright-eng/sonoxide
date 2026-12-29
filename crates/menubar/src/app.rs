@@ -129,14 +129,21 @@ impl Controller {
 
 fn render(controller: &Controller, item: &NSStatusItem, view: &Menu) {
     let mtm = controller.mtm();
-    let (title, tooltip) = match view.input {
-        Input::Active => ("● IN", "Sonoxide · Audio input active"),
-        Input::Idle => ("○ IN", "Sonoxide · Audio input idle"),
-        Input::Unknown => ("? IN", "Sonoxide · Audio input unknown"),
+    let (symbol, title, tooltip) = match view.input {
+        Input::Active => ("mic.fill", "", "Sonoxide · Audio input active"),
+        Input::Idle => ("mic", "", "Sonoxide · Audio input idle"),
+        Input::Unknown => ("mic", "?", "Sonoxide · Audio input unknown"),
     };
     if let Some(button) = item.button(mtm) {
+        let tooltip = NSString::from_str(tooltip);
+        let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            &NSString::from_str(symbol),
+            Some(&tooltip),
+        );
+        button.setImage(image.as_deref());
+        button.setImagePosition(NSCellImagePosition::ImageLeading);
         button.setTitle(&NSString::from_str(title));
-        button.setToolTip(Some(&NSString::from_str(tooltip)));
+        button.setToolTip(Some(&tooltip));
     }
     let menu = item.menu(mtm).unwrap_or_else(|| NSMenu::new(mtm));
     menu.removeAllItems();
@@ -149,7 +156,8 @@ fn render(controller: &Controller, item: &NSStatusItem, view: &Menu) {
         for row in rows {
             let entry = NSMenuItem::new(mtm);
             entry.setTitle(&NSString::from_str(row));
-            entry.setEnabled(false);
+            // Rows have no action. They stay enabled because AppKit dims disabled items.
+            entry.setEnabled(true);
             menu.addItem(&entry);
         }
         menu.addItem(&NSMenuItem::separatorItem(mtm));

@@ -14,7 +14,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std", "NSBundle", "NSDate", "NSNotification", "NSRunLoop", "NSString", "NSTimer",
 ] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
-    "std", "NSApplication", "NSButton", "NSControl", "NSMenu", "NSMenuItem",
+    "std", "NSApplication", "NSButton", "NSButtonCell", "NSCell", "NSControl", "NSImage", "NSMenu", "NSMenuItem",
     "NSResponder", "NSRunningApplication", "NSStatusBar", "NSStatusBarButton",
     "NSStatusItem", "NSView", "libc", "objc2-core-foundation",
 ] }
