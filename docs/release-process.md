@@ -1,6 +1,6 @@
 # Sonoxide — Release Process
 
-**Status:** Proposed, not implemented · 2026-12-28
+**Status:** Accepted, implementation blocked on POC validation · 2026-12-28
 
 ## 1. Decision
 
@@ -69,7 +69,7 @@ Both paths were run through the release-please 17.9.0 updaters against this repo
 
 ## 5. Changes required
 
-1. **License.** Add `LICENSE` and `license` in `[workspace.package]`. The formula must declare the same license.
+1. **License.** Done: `LICENSE` and the Cargo manifests declare GPL-3.0-or-later.
 2. **Bundle version.** `Info.plist` hardcodes `0.1.0`. Have `make app` write `CFBundleShortVersionString` and `CFBundleVersion` from the Cargo version with `plutil -replace`, before signing.
 3. **Locked bundle build.** Add `--locked` to the `cargo build` in `make app`, so Homebrew builds the tested dependencies.
 4. **Release workflow.** Add `release.yml`, `release-please-config.json` and `.release-please-manifest.json`, with actions pinned by SHA.
@@ -86,7 +86,7 @@ class Sonoxide < Formula
   homepage "https://github.com/will-wright-eng/sonoxide"
   url "https://github.com/will-wright-eng/sonoxide/archive/refs/tags/v0.1.0.tar.gz"
   sha256 "<archive checksum>"
-  license "<SPDX identifier>"
+  license "GPL-3.0-or-later"
   head "https://github.com/will-wright-eng/sonoxide.git", branch: "main"
 
   livecheck do
@@ -130,10 +130,10 @@ gh workflow run livecheck.yml -R will-wright-eng/homebrew-tap
 
 Start with this manual step. Triggering it from `release.yml` needs a token with access to the tap, which is not justified until releases are frequent. The tap already allows Actions to create PRs.
 
-## 8. Open decisions
+## 8. Resolved decisions
 
-- **License:** `loch` uses GPL-3.0-or-later. MIT or Apache-2.0 would be the permissive choice.
-- **0.1.0 timing:** release before or after the POC validation in the [technical design](specification.md). Recommended: after, because the macOS 14.2 baseline is still untested.
+- **License:** GPL-3.0-or-later, matching `loch`.
+- **Timing:** the release flow waits for the POC validation in the [technical design](specification.md), because the macOS 14.2 baseline is still untested. Sections 4 to 7 stay unimplemented until then.
 
 ## References
 
