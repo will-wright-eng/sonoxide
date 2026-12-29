@@ -49,3 +49,9 @@ test: ## Run the workspace test suite
 
 check: lint test ## Run lint, tests and a format check
 	cargo fmt --all -- --check
+
+hooks: ## Install the prek Git hooks
+	prek install
+
+pre-commit: ## Run the pre-commit hooks on all files
+	prek run --all-files
