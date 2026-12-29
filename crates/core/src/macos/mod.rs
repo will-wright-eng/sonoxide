@@ -7,10 +7,11 @@ use crate::*;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn snapshot() -> Reading<Snapshot> {
-    let observed_at_unix_ms = SystemTime::now()
+    let observed_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|_| Issue::Unavailable)?
-        .as_millis() as u64;
+        .map_err(|_| Issue::Unavailable)?;
+    let observed_at_unix_ms =
+        u64::try_from(observed_at.as_millis()).map_err(|_| Issue::InvalidData)?;
     let devices = hal::devices();
     let mut bluetooth = bluetooth::paired();
     association::match_uids(&mut bluetooth, &devices);

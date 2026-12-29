@@ -85,7 +85,7 @@ impl Listeners {
                 continue;
             }
             let property = address(selector, scope);
-            // HAL copies the block and retains the queue. Late deliveries own only a sender.
+            // SAFETY: HAL copies the block and retains the queue. Late deliveries own only a sender.
             let status = unsafe {
                 AudioObjectAddPropertyListenerBlock(
                     id,
@@ -115,7 +115,7 @@ impl Listeners {
 
     fn remove(&self, (id, selector, scope): Key) {
         let property = address(selector, scope);
-        // Unregister with the same block and queue before dropping our references.
+        // SAFETY: This is the same block and queue used to register, and both are still alive.
         unsafe {
             AudioObjectRemovePropertyListenerBlock(
                 id,

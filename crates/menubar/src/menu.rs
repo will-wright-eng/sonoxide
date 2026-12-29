@@ -1,14 +1,14 @@
 use sonoxide_core::{AudioDevice, AudioProcess, Issue, Reading, Snapshot};
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum Input {
+pub(crate) enum Input {
     Active,
     Idle,
     Unknown,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Menu {
+pub(crate) struct Menu {
     pub input: Input,
     pub sections: Vec<(&'static str, Vec<String>)>,
     pub bluetooth_undetermined: bool,
@@ -197,7 +197,7 @@ fn bluetooth_rows(s: &Snapshot) -> Vec<String> {
 }
 
 impl Menu {
-    pub fn unavailable(message: &str) -> Self {
+    pub(crate) fn unavailable(message: &str) -> Self {
         Self {
             input: Input::Unknown,
             sections: vec![("Audio observation", vec![message.into()])],
@@ -205,11 +205,15 @@ impl Menu {
         }
     }
 
-    pub fn stale(observed: u64, now: u64) -> bool {
+    pub(crate) fn stale(observed: u64, now: u64) -> bool {
         now.abs_diff(observed) > 30_000
     }
 
-    pub fn from_snapshot(s: &Snapshot, now: u64, name: impl Fn(i32) -> Option<String>) -> Self {
+    pub(crate) fn from_snapshot(
+        s: &Snapshot,
+        now: u64,
+        name: impl Fn(i32) -> Option<String>,
+    ) -> Self {
         if Self::stale(s.observed_at_unix_ms, now) {
             return Self::unavailable("Observations are stale");
         }
@@ -254,10 +258,11 @@ mod tests {
     fn sample(flags: &[Reading<bool>]) -> Snapshot {
         let processes = flags
             .iter()
-            .enumerate()
-            .map(|(i, &running)| AudioProcess {
-                id: i as u32 + 10,
-                pid: Ok(100 + i as i32),
+            .zip(10..)
+            .zip(100..)
+            .map(|((&running, id), pid)| AudioProcess {
+                id,
+                pid: Ok(pid),
                 bundle_id: Ok("test.app".into()),
                 input: Activity {
                     running,

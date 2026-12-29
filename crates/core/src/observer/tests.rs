@@ -12,7 +12,7 @@ fn sample(tick: u64) -> Snapshot {
         listener_errors: vec![],
         defaults: SystemDefaults {
             input: Ok(None),
-            output: Ok(Some(tick as u32)),
+            output: Ok(Some(u32::try_from(tick).unwrap())),
             system_output: Ok(None),
         },
         devices: Ok(vec![]),

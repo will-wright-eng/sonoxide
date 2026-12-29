@@ -25,7 +25,9 @@ pub(super) fn address(selector: u32, scope: u32) -> AudioObjectPropertyAddress {
     }
 }
 
-// Callers must match the selector to the buffer's element type and ownership convention.
+/// # Safety
+///
+/// The selector must match the buffer's element type and ownership convention.
 unsafe fn read<T>(
     id: u32,
     property: &AudioObjectPropertyAddress,
@@ -33,7 +35,7 @@ unsafe fn read<T>(
 ) -> Reading<usize> {
     let capacity = size_of_val(buffer);
     let mut bytes = u32::try_from(capacity).map_err(|_| Issue::InvalidData)?;
-    // HAL writes synchronously, with ioDataSize bounding the write in bytes.
+    // SAFETY: HAL writes synchronously, with ioDataSize bounding the write in bytes.
     check(unsafe {
         AudioObjectGetPropertyData(
             id,
@@ -53,7 +55,7 @@ unsafe fn read<T>(
 
 fn number(id: u32, selector: u32) -> Reading<u32> {
     let mut value = [0u32];
-    // All numeric properties queried here are 32-bit, including pid_t.
+    // SAFETY: All numeric properties queried here are 32-bit, including pid_t.
     match unsafe { read(id, &address(selector, GLOBAL), &mut value) }? {
         1 => Ok(value[0]),
         _ => Err(Issue::InvalidData),
@@ -62,11 +64,12 @@ fn number(id: u32, selector: u32) -> Reading<u32> {
 
 fn string(id: u32, selector: u32) -> Reading<String> {
     let mut value = [ptr::null_mut::<CFString>()];
-    // UID, name and bundle ID transfer a +1 CFStringRef to the caller.
+    // SAFETY: UID, name and bundle ID transfer a +1 CFStringRef to the caller.
     if unsafe { read(id, &address(selector, GLOBAL), &mut value) }? != 1 {
         return Err(Issue::InvalidData);
     }
     let raw = NonNull::new(value[0]).ok_or(Issue::Unavailable)?;
+    // SAFETY: The pointer is non-null and owns the +1 reference returned by read.
     let text = unsafe { CFRetained::from_raw(raw) }.to_string();
     if text.is_empty() {
         Err(Issue::Unavailable)
@@ -80,6 +83,7 @@ fn ids(id: u32, selector: u32, scope: u32) -> Reading<Vec<u32>> {
     // A process or device can appear between the size and data queries.
     for _ in 0..3 {
         let mut bytes = 0;
+        // SAFETY: HAL reads the property and writes one u32 synchronously. Both outlive the call.
         check(unsafe {
             AudioObjectGetPropertyDataSize(
                 id,
@@ -96,7 +100,7 @@ fn ids(id: u32, selector: u32, scope: u32) -> Reading<Vec<u32>> {
             return Err(Issue::InvalidData);
         }
         let mut values = vec![0u32; bytes as usize / 4];
-        // Device, process and stream lists are arrays of AudioObjectID.
+        // SAFETY: Device, process and stream lists are arrays of AudioObjectID.
         match unsafe { read(id, &property, &mut values) } {
             Err(Issue::Hal(s)) if s == kAudioHardwareBadPropertySizeError => continue,
             result => {
@@ -152,7 +156,7 @@ pub fn processes() -> Reading<Vec<AudioProcess>> {
                 };
                 AudioProcess {
                     id,
-                    pid: number(id, kAudioProcessPropertyPID).map(|pid| pid as i32),
+                    pid: number(id, kAudioProcessPropertyPID).map(u32::cast_signed),
                     bundle_id: string(id, kAudioProcessPropertyBundleID),
                     input: activity(kAudioProcessPropertyIsRunningInput, INPUT),
                     output: activity(kAudioProcessPropertyIsRunningOutput, OUTPUT),
