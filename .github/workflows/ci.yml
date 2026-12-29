@@ -28,7 +28,24 @@ jobs:
       # The check job runs fmt and clippy on macOS, the only supported platform.
       - uses: j178/prek-action@a823005f58e444f53aa44082571ac2cc45c38a87 # v3.1.3
         with:
-          extra-args: --all-files --skip cargo-fmt --skip cargo-clippy
+          extra-args: --all-files --skip cargo-fmt --skip cargo-clippy --skip zizmor
+
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Same hook as the local one. The token enables the audits that query GitHub.
+      - uses: j178/prek-action@a823005f58e444f53aa44082571ac2cc45c38a87 # v3.1.3
+        with:
+          extra-args: zizmor --all-files
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   check:
     name: check
