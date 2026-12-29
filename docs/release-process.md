@@ -1,0 +1,147 @@
+# Sonoxide — Release Process
+
+**Status:** Accepted, implementation blocked on POC validation · 2026-12-28
+
+## 1. Decision
+
+Use release-please to version from Conventional Commits, and ship through the existing [homebrew-tap](https://github.com/will-wright-eng/homebrew-tap) as a source-built formula. This combines the release automation in `hc` with the formula pattern in `loch` and `disktree`.
+
+| Concern | Choice | Reason |
+|---|---|---|
+| Versioning | SemVer, one version for all three crates | `workspace.package.version` is already shared |
+| Release trigger | Merge the release-please PR | The version and changelog are reviewed before the tag exists |
+| Tag | `vX.Y.Z` | Matches the tap's archive URLs and `:github_latest` livecheck |
+| Artifacts | GitHub source archive only | Homebrew builds locally, so notarization is not needed |
+| Homebrew | One formula with the CLI and `Sonoxide.app` | Same pattern as `disktree` |
+
+Not in scope: crates.io, prebuilt binaries, bottles, and a notarized cask. A cask becomes worthwhile when people without Homebrew or a compiler need the app. It requires a paid Apple Developer ID.
+
+## 2. Flow
+
+```mermaid
+flowchart LR
+  PR[Merge PR to main] --> RP[release-please updates release PR]
+  RP --> CI[CI on release PR]
+  CI --> M[Merge release PR]
+  M --> T[Tag and GitHub release]
+  T --> L[Tap livecheck opens bump PR]
+  L --> A[Tap audit builds and tests]
+  A --> B[brew upgrade sonoxide]
+```
+
+## 3. Version rules
+
+| Commit | Before 1.0 | From 1.0 |
+|---|---|---|
+| `fix:` | patch | patch |
+| `feat:` | minor | minor |
+| `feat!:` or `BREAKING CHANGE:` | minor | major |
+| `docs:`, `ci:`, `build:`, `chore:`, `test:`, `refactor:` | no release | no release |
+
+The compatibility surface is the CLI commands and flags, and the JSON schema. A change that requires a new `schema_version` is breaking. The Rust API of `sonoxide-core` is internal while `publish = false`.
+
+The `commit-msg` hook checks commits made locally. Squash merges of multi-commit PRs use the PR title, which the hook does not see, so write PR titles in the same format.
+
+## 4. release-please configuration
+
+Do not use `release-type: rust`. Its updater rejects a root `Cargo.toml` without a `[package]` table, which is how this workspace is laid out. Use `simple` and name the version fields:
+
+```json
+{
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "package-name": "sonoxide",
+      "include-component-in-tag": false,
+      "bump-minor-pre-major": true,
+      "extra-files": [
+        { "type": "toml", "path": "Cargo.toml", "jsonpath": "$.workspace.package.version" },
+        { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(!@.source)].version" }
+      ]
+    }
+  }
+}
+```
+
+Both paths were run through the release-please 17.9.0 updaters against this repository. They changed the workspace version and the three `sonoxide-*` lock entries, and nothing else.
+
+`simple` also maintains `version.txt` if that file exists. Do not add one.
+
+## 5. Changes required
+
+1. **License.** Done: `LICENSE` and the Cargo manifests declare GPL-3.0-or-later.
+2. **Bundle version.** `Info.plist` hardcodes `0.1.0`. Have `make app` write `CFBundleShortVersionString` and `CFBundleVersion` from the Cargo version with `plutil -replace`, before signing.
+3. **Locked bundle build.** Add `--locked` to the `cargo build` in `make app`, so Homebrew builds the tested dependencies.
+4. **Release workflow.** Add `release.yml`, `release-please-config.json` and `.release-please-manifest.json`, with actions pinned by SHA.
+5. **CI on the release PR.** GitHub does not start `pull_request` workflows for PRs opened with `GITHUB_TOKEN`. Add `workflow_dispatch` to `ci.yml` and have `release.yml` dispatch it on the release branch, as the tap's livecheck does for `audit.yml`. This avoids a personal token.
+6. **Repository settings.** Allow Actions to create PRs, which is currently off. Require the `hooks` and `check` jobs in the `main` ruleset.
+7. **First release.** Put `Release-As: 0.1.0` in the footer of the commit that lands on `main`. Otherwise the existing `feat:` commits produce a later version.
+8. **Formula.** Add `Formula/sonoxide.rb` to the tap after `v0.1.0` exists, because it needs the archive checksum.
+
+## 6. Formula draft
+
+```ruby
+class Sonoxide < Formula
+  desc "Inspect audio devices, defaults and per-process activity"
+  homepage "https://github.com/will-wright-eng/sonoxide"
+  url "https://github.com/will-wright-eng/sonoxide/archive/refs/tags/v0.1.0.tar.gz"
+  sha256 "<archive checksum>"
+  license "GPL-3.0-or-later"
+  head "https://github.com/will-wright-eng/sonoxide.git", branch: "main"
+
+  livecheck do
+    url :stable
+    strategy :github_latest
+  end
+
+  depends_on "rust" => :build
+  depends_on macos: :sonoma
+
+  def install
+    system "cargo", "install", *std_cargo_args(path: "crates/cli")
+    system "make", "app"
+    prefix.install "target/Sonoxide.app"
+  end
+
+  def caveats
+    <<~EOS
+      To open Sonoxide.app from Finder, link it into ~/Applications:
+        ln -sf #{opt_prefix}/Sonoxide.app ~/Applications/Sonoxide.app
+      The app is ad-hoc signed, so macOS may ask for Bluetooth access
+      again after an upgrade.
+    EOS
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/sonoxide --version")
+  end
+end
+```
+
+`:sonoma` admits macOS 14.0 and 14.1, while the app requires 14.2. The formula has not been run under Homebrew. The equivalent `cargo install` and `make app` commands succeed locally.
+
+## 7. Tap updates
+
+The tap's livecheck runs on the 1st of each month. For an immediate update after a release:
+
+```sh
+gh workflow run livecheck.yml -R will-wright-eng/homebrew-tap
+```
+
+Start with this manual step. Triggering it from `release.yml` needs a token with access to the tap, which is not justified until releases are frequent. The tap already allows Actions to create PRs.
+
+## 8. Resolved decisions
+
+- **License:** GPL-3.0-or-later, matching `loch`.
+- **Timing:** the release flow waits for the POC validation in the [technical design](specification.md), because the macOS 14.2 baseline is still untested. Sections 4 to 7 stay unimplemented until then.
+
+## References
+
+- [Sonoxide technical design](specification.md)
+- [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)
+- [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
+- [release-please: customizing releases](https://github.com/googleapis/release-please/blob/main/docs/customizing.md)
+- [release-please: Rust manifest updater](https://github.com/googleapis/release-please/blob/main/src/updaters/rust/cargo-toml.ts)
+- [GitHub: triggering a workflow from a workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
+- [Homebrew Formula Cookbook](https://docs.brew.sh/Formula-Cookbook)
+- [Tap formula design](https://github.com/will-wright-eng/homebrew-tap/blob/main/docs/design-doc.md)

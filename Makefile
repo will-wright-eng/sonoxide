@@ -49,3 +49,12 @@ test: ## Run the workspace test suite
 
 check: lint test ## Run lint, tests and a format check
 	cargo fmt --all -- --check
+
+deny: ## Check dependency licenses, advisories and sources (needs cargo-deny)
+	cargo deny check
+
+hooks: ## Install the prek Git hooks
+	prek install
+
+pre-commit: ## Run the pre-commit hooks on all files
+	prek run --all-files

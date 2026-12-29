@@ -92,10 +92,10 @@ impl Controller {
 
     fn update(&self) {
         let state = self.ivars();
-        let now = SystemTime::now()
+        let since_epoch = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as u64;
+            .unwrap_or_default();
+        let now = u64::try_from(since_epoch.as_millis()).unwrap_or(u64::MAX);
         let Some(record) = state
             .subscription
             .borrow()
@@ -165,13 +165,13 @@ fn render(controller: &Controller, item: &NSStatusItem, view: &Menu) {
     if view.bluetooth_undetermined && can_request_bluetooth() {
         let entry = NSMenuItem::new(mtm);
         entry.setTitle(ns_string!("Allow Bluetooth Access…"));
-        unsafe {
-            entry.setTarget(Some(controller));
-            entry.setAction(Some(sel!(requestBluetooth:)));
-        }
+        // SAFETY: Controller implements the action, and run keeps it alive past the run loop.
+        unsafe { entry.setTarget(Some(controller)) };
+        // SAFETY: requestBluetooth: takes the sending NSMenuItem as its only argument.
+        unsafe { entry.setAction(Some(sel!(requestBluetooth:))) };
         menu.addItem(&entry);
     }
-    // The responder chain routes terminate: to NSApplication with the menu item as sender.
+    // SAFETY: The responder chain routes terminate: to NSApplication with the menu item as sender.
     unsafe {
         menu.addItemWithTitle_action_keyEquivalent(
             ns_string!("Quit Sonoxide"),
@@ -184,7 +184,7 @@ fn render(controller: &Controller, item: &NSStatusItem, view: &Menu) {
     }
 }
 
-pub fn run() -> Result<(), String> {
+pub(crate) fn run() -> Result<(), String> {
     let mtm = MainThreadMarker::new().ok_or("AppKit requires the main thread")?;
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
@@ -203,21 +203,25 @@ pub fn run() -> Result<(), String> {
         stop,
         bluetooth_request: RefCell::new(None),
     });
+    // SAFETY: NSObject's init takes no arguments, and the ivars are already set.
     let controller: Retained<Controller> = unsafe { msg_send![super(controller), init] };
     app.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
     controller.update();
-    // The main run loop retains this timer and invokes refresh: even during menu tracking.
+    // SAFETY: The timer retains the controller, whose refresh: takes the timer as its argument.
     let timer = unsafe {
-        let timer = NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
+        NSTimer::timerWithTimeInterval_target_selector_userInfo_repeats(
             0.25,
             &controller,
             sel!(refresh:),
             None,
             true,
-        );
-        NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
-        timer
+        )
     };
+    // The common modes keep refresh: firing during menu tracking.
+    // SAFETY: AppKit initializes this constant before main.
+    let modes = unsafe { NSRunLoopCommonModes };
+    // SAFETY: The timer is added on the main thread to the main run loop, which retains it.
+    unsafe { NSRunLoop::mainRunLoop().addTimer_forMode(&timer, modes) };
     app.run();
     timer.invalidate();
     bar.removeStatusItem(&controller.ivars().item);

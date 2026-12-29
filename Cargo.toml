@@ -6,4 +6,16 @@ resolver = "3"
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
 publish = false
+
+[workspace.lints.rust]
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+borrow_as_ptr = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+multiple_unsafe_ops_per_block = "warn"
+undocumented_unsafe_blocks = "warn"

@@ -175,7 +175,8 @@ fn reader_closed() -> bool {
         events: libc::POLLHUP,
         revents: 0,
     };
-    unsafe { libc::poll(&mut stdout, 1, 0) == 1 && stdout.revents & libc::POLLHUP != 0 }
+    // SAFETY: The count of 1 matches the single pollfd, which outlives the call.
+    unsafe { libc::poll(&raw mut stdout, 1, 0) == 1 && stdout.revents & libc::POLLHUP != 0 }
 }
 
 fn watch(out: &mut impl Write) -> io::Result<()> {

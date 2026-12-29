@@ -2,7 +2,7 @@ use crate::*;
 use dispatch2::DispatchQueue;
 use objc2::{
     MainThreadMarker, class, msg_send,
-    rc::{Retained, autoreleasepool},
+    rc::{Allocated, Retained, autoreleasepool},
     runtime::{AnyObject, NSObject},
 };
 use objc2_foundation::{NSArray, NSString};
@@ -14,7 +14,8 @@ unsafe extern "C" {}
 unsafe extern "C" {}
 
 pub fn bluetooth_access() -> Reading<()> {
-    // CBManager.authorization is a class property. Avoid starting a manager or prompting.
+    // Avoid starting a manager or prompting.
+    // SAFETY: CBManager.authorization is a class property returning an NSInteger-backed enum.
     let authorization: isize = unsafe { msg_send![class!(CBManager), authorization] };
     match authorization {
         0 => Err(Issue::PermissionUndetermined),
@@ -34,15 +35,12 @@ pub struct BluetoothAccessRequest {
 impl BluetoothAccessRequest {
     pub fn new(_: MainThreadMarker) -> Self {
         // Creating a central manager is what triggers the prompt. It never scans or connects.
-        let manager = unsafe {
-            let delegate: Option<&AnyObject> = None;
-            let queue: Option<&DispatchQueue> = None;
-            msg_send![
-                msg_send![class!(CBCentralManager), alloc],
-                initWithDelegate: delegate,
-                queue: queue
-            ]
-        };
+        let delegate: Option<&AnyObject> = None;
+        let queue: Option<&DispatchQueue> = None;
+        // SAFETY: CBCentralManager is an NSObject subclass, and alloc takes no arguments.
+        let manager: Allocated<NSObject> = unsafe { msg_send![class!(CBCentralManager), alloc] };
+        // SAFETY: The delegate and queue are both nullable, and nil selects the main queue.
+        let manager = unsafe { msg_send![manager, initWithDelegate: delegate, queue: queue] };
         Self { _manager: manager }
     }
 }
@@ -51,8 +49,8 @@ pub(super) fn paired() -> Reading<Vec<BluetoothDevice>> {
     autoreleasepool(|_| {
         bluetooth_access()?;
 
-        // IOBluetoothDevice.pairedDevices returns a nullable NSArray of IOBluetoothDevice.
         // Retained keeps each Objective-C result alive until its contents are copied.
+        // SAFETY: pairedDevices returns a nullable NSArray of IOBluetoothDevice.
         let devices: Option<Retained<NSArray<AnyObject>>> =
             unsafe { msg_send![class!(IOBluetoothDevice), pairedDevices] };
         let Some(devices) = devices else {
@@ -60,13 +58,18 @@ pub(super) fn paired() -> Reading<Vec<BluetoothDevice>> {
         };
         Ok(devices
             .iter()
-            .map(|device| unsafe {
-                let name: Option<Retained<NSString>> = msg_send![&*device, name];
-                let address: Option<Retained<NSString>> = msg_send![&*device, addressString];
+            .map(|device| {
+                // SAFETY: IOBluetoothDevice.name is a nullable NSString.
+                let name: Option<Retained<NSString>> = unsafe { msg_send![&*device, name] };
+                // SAFETY: IOBluetoothDevice.addressString is a nullable NSString.
+                let address: Option<Retained<NSString>> =
+                    unsafe { msg_send![&*device, addressString] };
+                // SAFETY: IOBluetoothDevice.isConnected takes no arguments and returns BOOL.
+                let connected = unsafe { msg_send![&*device, isConnected] };
                 BluetoothDevice {
                     name: name.map(|s| s.to_string()).ok_or(Issue::Unavailable),
                     address: address.map(|s| s.to_string()).ok_or(Issue::Unavailable),
-                    connected: msg_send![&*device, isConnected],
+                    connected,
                     uid_matched_device_ids: Err(Issue::Unavailable),
                 }
             })
