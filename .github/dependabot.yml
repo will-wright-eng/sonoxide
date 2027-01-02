@@ -38,3 +38,24 @@ updates:
         patterns: ["objc2*", "block2", "dispatch2"]
       minor-and-patch:
         update-types: [minor, patch]
+  - package-ecosystem: cargo
+    directory: /crates/cli
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+  - package-ecosystem: cargo
+    directory: /crates/core
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+  - package-ecosystem: cargo
+    directory: /crates/menubar
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
